@@ -1,52 +1,45 @@
 AWSTemplateFormatVersion: "2010-09-09"
-
-Description: AWS CloudFormation workshop - Dynamic references - Database template (uksb-1q9p31idr) (tag:dynamic-references).
+Description: Dynamic Reference Lab - RDS and Secrets Manager (uksb-1q9p31idr).
 
 Parameters:
   DBUsername:
-    Description: Username for Database Access
     Type: String
-    NoEcho: "true"
-    MinLength: "1"
-    MaxLength: "16"
-    AllowedPattern: '[a-zA-Z][a-zA-Z0-9]*'
-    ConstraintDescription: must begin with a letter and contain only alphanumeric characters.
-
-  DBPassword:
-    Description: Password for MySQL database access
-    Type: String
-    NoEcho: "true"
-    MinLength: "8"
-    MaxLength: "41"
-    AllowedPattern: '[a-zA-Z0-9]*'
-    ConstraintDescription: must contain only alphanumeric characters.
+    Default: admin
 
 Resources:
-  Database:
-    DeletionPolicy: Delete
-    Type: AWS::RDS::DBInstance
-    Metadata:
-      cfn_nag:
-        rules_to_suppress:
-          - id: F80
-          - id: F27
-    Properties:
-      DBInstanceClass: db.t3.micro
-      AllocatedStorage: "20"
-      Engine: mysql
-      MasterUsername: !Ref DBUsername
-      MasterUserPassword: !Ref DBPassword
-      PubliclyAccessible: false
-
-  DatabaseConnParams:
+  DatabasePasswordSecret:
     Type: AWS::SecretsManager::Secret
     Properties:
-      Description: Database Connection Parameters.
+      GenerateSecretString:
+        SecretStringTemplate: '{"username": "admin"}'
+        GenerateStringKey: "password"
+        PasswordLength: 16
+        ExcludeCharacters: '"@/\'
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Delete
+    Properties:
+      DBInstanceClass: db.t3.micro
+      AllocatedStorage: '20'
+      Engine: mariadb
+      MasterUsername: !Ref DBUsername
+      MasterUserPassword: !Sub '{{resolve:secretsmanager:${DatabasePasswordSecret}:SecretString:password}}'
+      PubliclyAccessible: true
+
+  # FIXED: Removed GenerateSecretString block to resolve the conflict
+  DatabaseSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
       Name: DatabaseConnParams
+      Description: Database connection parameters
       SecretString: !Sub |
         {
           "RDS_HOSTNAME": "${Database.Endpoint.Address}",
           "RDS_PORT": "${Database.Endpoint.Port}",
           "RDS_USERNAME": "${DBUsername}",
-          "RDS_PASSWORD": "${DBPassword}"
+          "RDS_PASSWORD": "{{resolve:secretsmanager:${DatabasePasswordSecret}:SecretString:password}}"
         }
+
+Outputs:
+  SecretARN:
+    Value: !Ref DatabaseSecret

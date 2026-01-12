@@ -1,43 +1,57 @@
 AWSTemplateFormatVersion: "2010-09-09"
-
-Description: AWS CloudFormation workshop - Resource Dependencies Challenge Lab (uksb-1q9p31idr) (tag:resource-dependencies).
+Description: AWS CloudFormation workshop - Resource Dependencies Challenge (uksb-1q9p31idr).
 
 Parameters:
   LatestAmiId:
-    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
-    Default: /aws/service/ami-amazon-linux-latest/amzn2-ami-hvm-x86_64-gp2
+    Type: 'AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>'
+    Default: '/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64'
 
 Resources:
-  Ec2Instance:
-    Type: AWS::EC2::Instance
-    Properties:
-      ImageId: !Ref LatestAmiId
-      InstanceType: t2.micro
-      Tags:
-        - Key: Name
-          Value: Resource-dependencies-workshop
-
+  # 1. Security Group: Starts creating immediately.
   InstanceSecurityGroup:
     Type: AWS::EC2::SecurityGroup
-    Metadata:
-      cfn_nag:
-        rules_to_suppress:
-          - id: F1000
-            reason: This is using default VPC where we dont know VpcId to support egress. Missing egress rule means all traffic is allowed outbound.
     Properties:
-      GroupDescription: Allow http to client host
+      GroupDescription: Enable SSH access via port 22
       SecurityGroupIngress:
         - IpProtocol: tcp
-          FromPort: 80
-          ToPort: 80
+          FromPort: 22
+          ToPort: 22
           CidrIp: 0.0.0.0/0
       Tags:
         - Key: Name
           Value: Resource-dependencies-workshop
 
+  # 2. EC2 Instance: Has an IMPLICIT dependency on the Security Group.
+  # CloudFormation automatically waits for the Security Group because of the !Ref below.
+  EC2Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: t3.micro
+      SecurityGroups:
+        - !Ref InstanceSecurityGroup
+      Tags:
+        - Key: Name
+          Value: Resource-dependencies-workshop
+
+  # 3. S3 Bucket: Has an EXPLICIT dependency on the EC2 Instance.
+  # There is no code link between them, so we must use 'DependsOn' to force the order.
   S3Bucket:
     Type: AWS::S3::Bucket
+    DependsOn: EC2Instance
     Properties:
       Tags:
         - Key: Name
           Value: Resource-dependencies-workshop
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+Outputs:
+  BucketName:
+    Description: Name of the S3 Bucket created last
+    Value: !Ref S3Bucket
+  InstanceId:
+    Description: Instance ID created second
+    Value: !Ref EC2Instance

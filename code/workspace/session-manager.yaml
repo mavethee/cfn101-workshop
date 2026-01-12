@@ -9,9 +9,12 @@ Metadata:
           default: 'Amazon EC2 Configuration'
         Parameters:
           - AmiID
+          - EnvironmentType
     ParameterLabels:
       AmiID:
         default: 'Amazon Machine Image ID'
+      EnvironmentType:
+        default: 'Environment Type'
 
 Parameters:
   EnvironmentType:
@@ -26,27 +29,49 @@ Parameters:
 
   AmiID:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
-    Description: 'The ID of the AMI.'
-    Default: /aws/service/ami-amazon-linux-latest/amzn2-ami-hvm-x86_64-gp2
+    Description: 'The ID of the AMI (resolves dynamically via SSM).'
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
 
 Mappings:
   EnvironmentToInstanceType:
     Dev:
-      InstanceType: t2.nano
+      InstanceType: t3.micro  # Upgraded from t2.nano for modern region support
     Test:
-      InstanceType: t2.micro
+      InstanceType: t3.micro
     Prod:
-      InstanceType: t2.small
+      InstanceType: t3.small
 
 Resources:
-  # Add the code from '2. Create an IAM role for the EC2 instance' step here.
+  # 2. Create an IAM role for the EC2 instance
+  SSMIAMRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - ec2.amazonaws.com
+            Action:
+              - sts:AssumeRole
+      ManagedPolicyArns:
+        # This policy is required for Session Manager to function
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
 
-  # Add the code from '3. Create an IAM Instance Profile' step here.
+  # 3. Create an IAM Instance Profile
+  WebServerInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Path: /
+      Roles:
+        - !Ref SSMIAMRole
 
   WebServerInstance:
     Type: AWS::EC2::Instance
     Properties:
-      # Add the code from '4. Attach the IAM Instance Profile to an Amazon EC2 Instance' step here.
+      # 4. Attach the IAM Instance Profile to the instance
+      IamInstanceProfile: !Ref WebServerInstanceProfile
       ImageId: !Ref AmiID
       InstanceType: !FindInMap [EnvironmentToInstanceType, !Ref EnvironmentType, InstanceType]
       Tags:

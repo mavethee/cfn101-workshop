@@ -1,5 +1,56 @@
 AWSTemplateFormatVersion: "2010-09-09"
+Description: AWS CloudFormation workshop - Conditions lab (uksb-1q9p31idr).
 
-Description: AWS CloudFormation workshop - Conditions at resource level (uksb-1q9p31idr) (tag:conditions).
+Parameters:
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+  
+  EnvType:
+    Description: Specify the Environment type of the stack.
+    Type: String
+    AllowedValues:
+      - test
+      - prod
+    Default: test
+    ConstraintDescription: Specify either test or prod.
 
-# Add your code here!
+Conditions:
+  # This condition evaluates to true only when EnvType is 'prod'
+  IsProduction: !Equals 
+    - !Ref EnvType
+    - prod
+
+Resources:
+  # This resource is always created regardless of the environment
+  EC2Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: t3.micro
+
+  # This resource is only created if IsProduction is TRUE
+  MountPoint:
+    Type: AWS::EC2::VolumeAttachment
+    Condition: IsProduction
+    Properties:
+      InstanceId: !Ref EC2Instance
+      VolumeId: !Ref Volume
+      Device: /dev/sdh
+
+  # This resource is only created if IsProduction is TRUE
+  Volume:
+    Type: AWS::EC2::Volume
+    Condition: IsProduction
+    Properties:
+      Size: 2
+      AvailabilityZone: !GetAtt EC2Instance.AvailabilityZone
+      Encrypted: true
+
+Outputs:
+  # CHALLENGE SOLUTION:
+  # The Output itself is conditioned so it doesn't cause an error in 'test'
+  VolumeId:
+    Description: The ID of the attached EBS Volume (Production only).
+    Value: !Ref Volume
+    Condition: IsProduction

@@ -1,80 +1,95 @@
 AWSTemplateFormatVersion: "2010-09-09"
-
-Description: AWS CloudFormation workshop - User data (uksb-1q9p31idr) (tag:user-data).
-
-Metadata:
-  AWS::CloudFormation::Interface:
-    ParameterGroups:
-      - Label:
-          default: 'Amazon EC2 Configuration'
-        Parameters:
-          - AmiID
-    ParameterLabels:
-      AmiID:
-        default: 'Amazon Machine Image ID'
+Description: AWS CloudFormation workshop - UserData (uksb-1q9p31idr).
 
 Parameters:
   EnvironmentType:
-    Description: 'Specify the Environment type of the stack.'
     Type: String
     Default: Test
-    AllowedValues:
-      - Dev
-      - Test
-      - Prod
-    ConstraintDescription: 'Specify either Dev, Test or Prod.'
+    AllowedValues: [Dev, Test, Prod]
 
   AmiID:
-    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
-    Description: 'The ID of the AMI.'
-    Default: /aws/service/ami-amazon-linux-latest/amzn2-ami-hvm-x86_64-gp2
+    Type: 'AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>'
+    Default: '/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64'
 
 Mappings:
   EnvironmentToInstanceType:
-    Dev:
-      InstanceType: t2.nano
-    Test:
-      InstanceType: t2.micro
-    Prod:
-      InstanceType: t2.small
+    Dev: {InstanceType: t3.micro}
+    Test: {InstanceType: t3.micro}
+    Prod: {InstanceType: t3.small}
 
 Resources:
+  # 1. Security Group to allow HTTP traffic
+  WebServerSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: 'Enable HTTP access via port 80'
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+
+  # 2. IAM Role and Profile (from the previous Session Manager lab)
   SSMIAMRole:
     Type: AWS::IAM::Role
     Properties:
       AssumeRolePolicyDocument:
+        Version: "2012-10-17"
         Statement:
           - Effect: Allow
             Principal:
-              Service:
-                - ec2.amazonaws.com
-            Action:
-              - sts:AssumeRole
+              Service: [ec2.amazonaws.com]
+            Action: ["sts:AssumeRole"]
       ManagedPolicyArns:
         - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
 
-  WebServerInstanceProfile:
+  EC2InstanceProfile:
     Type: AWS::IAM::InstanceProfile
     Properties:
       Path: /
-      Roles:
-        - !Ref SSMIAMRole
+      Roles: [!Ref SSMIAMRole]
 
+  # 3. EC2 Instance with UserData
   WebServerInstance:
     Type: AWS::EC2::Instance
     Properties:
-      IamInstanceProfile: !Ref WebServerInstanceProfile
+      IamInstanceProfile: !Ref EC2InstanceProfile
       ImageId: !Ref AmiID
       InstanceType: !FindInMap [EnvironmentToInstanceType, !Ref EnvironmentType, InstanceType]
-      # Associate the security group with EC2 instance with 'SecurityGroupIds' property.
+      SecurityGroupIds:
+        - !Ref WebServerSecurityGroup
       Tags:
         - Key: Name
           Value: !Join [ '-', [ !Ref EnvironmentType, webserver ] ]
-      # Add the code from '2. Install Apache web server on the instance' step here.
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          dnf update -y
+          dnf install -y httpd php
+          systemctl start httpd
+          systemctl enable httpd
+          usermod -a -G apache ec2-user
+          chown -R ec2-user:apache /var/www
+          chmod 2775 /var/www
+          find /var/www -type d -exec chmod 2775 {} \;
+          find /var/www -type f -exec chmod 0664 {} \;
+          cat << 'EOF' > /var/www/html/index.php
+          <!DOCTYPE html>
+          <html>
+          <body>
+            <center>
+              <?php
+              $instance_id = file_get_contents("http://169.254.169.254/latest/meta-data/instance-id");
+              $zone = file_get_contents("http://169.254.169.254/latest/meta-data/placement/availability-zone");
+              ?>
+              <h2>EC2 Instance ID: <?php echo $instance_id ?></h2>
+              <h2>Availability Zone: <?php echo $zone ?></h2>
+            </center>
+          </body>
+          </html>
+          EOF
 
-  # Add the code from '1. Create Security Group' step here.
-      # Add 'SecurityGroupIngress' property inside the 'WebServerSecurityGroup' resource here.
-
+  # 4. Elastic IP to keep the address static
   WebServerEIP:
     Type: AWS::EC2::EIP
     Properties:
@@ -82,12 +97,6 @@ Resources:
       InstanceId: !Ref WebServerInstance
 
 Outputs:
-  WebServerPublicDNS:
-    Description: 'Public DNS of EC2 instance'
-    Value: !GetAtt WebServerInstance.PublicDnsName
-
-  WebServerElasticIP:
-    Description: 'Elastic IP assigned to EC2'
-    Value: !Ref WebServerEIP
-
-  # Add the code from '3. Add the **WebsiteURL** to CloudFormation _Outputs_' step here.
+  WebsiteURL:
+    Value: !Sub http://${WebServerEIP}
+    Description: Application URL

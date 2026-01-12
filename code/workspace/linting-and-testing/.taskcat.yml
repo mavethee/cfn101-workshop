@@ -1,10 +1,12 @@
 project:
-  name: linting-and-testing-workshop
-  package_lambda: false
-  # Update this section with regions you wish to use
+  name: cfn-workshop-test
   regions:
-  - us-east-1
-  - us-east-2
+    - us-east-1
+    - us-east-2
+  package_lambda: false # Prevents taskcat from looking for Docker
+
 tests:
-  default:
-    template: ./vpc-and-security-group.yaml
+  vpc-test:
+    template: vpc-and-security-group.yaml
+  sqs-test:
+    template: sqs-queue.yaml

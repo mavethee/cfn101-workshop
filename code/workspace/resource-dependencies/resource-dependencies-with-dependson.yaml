@@ -1,5 +1,20 @@
 AWSTemplateFormatVersion: "2010-09-09"
+Description: Resource dependencies workshop - Lab 1 (Explicit dependency)
 
-Description: AWS CloudFormation workshop - Resource Dependencies Lab with DependsOn attribute (uksb-1q9p31idr) (tag:resource-dependencies).
+Resources:
+  S3Bucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      Tags:
+        - Key: Name
+          Value: Resource-dependencies-workshop
 
-# Add your code below!
+  SNSTopic:
+    Type: AWS::SNS::Topic
+    # This forces the sequential order
+    DependsOn: S3Bucket
+    Properties:
+      Tags:
+        - Key: Name
+          Value: Resource-dependencies-workshop
+

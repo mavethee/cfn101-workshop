@@ -1,46 +1,40 @@
 AWSTemplateFormatVersion: "2010-09-09"
-
-Description: AWS CloudFormation workshop - Mappings (uksb-1q9p31idr) (tag:mappings).
-
-Metadata:
-  AWS::CloudFormation::Interface:
-    ParameterGroups:
-      - Label:
-          default: 'Amazon EC2 Configuration'
-        Parameters:
-          # Remove InstanceType group.
-          - InstanceType
-          - AmiID
-    ParameterLabels:
-      # Remove the InstanceType parameter label.
-      InstanceType:
-        default: 'Type of EC2 Instance'
-      AmiID:
-        default: 'Amazon Machine Image ID'
+Description: AWS CloudFormation workshop - Mappings (uksb-1q9p31idr).
 
 Parameters:
-  # Replace the InstanceType parameter with EnvironmentType parameter.
-  InstanceType:
+  EnvironmentType:
+    Description: 'Specify the Environment type of the stack.'
     Type: String
-    Default: t2.micro
+    Default: Test
     AllowedValues:
-      - t2.micro
-      - t2.small
-    Description: 'Enter t2.micro or t2.small. Default is t2.micro.'
+      - Dev   # Added for Challenge
+      - Test
+      - Prod
+    ConstraintDescription: 'Specify Dev, Test or Prod.'
 
   AmiID:
-    Type: AWS::EC2::Image::Id
-    Description: 'The ID of the AMI.'
+    Type: 'AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>'
+    Default: '/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64'
 
-# Add a Mappings section here!
+Mappings:
+  EnvironmentToInstanceType:
+    Dev:
+      InstanceType: t3.micro # Challenge Solution: Added Dev mapping
+    Test:
+      InstanceType: t3.micro
+    Prod:
+      InstanceType: t3.small
 
 Resources:
   WebServerInstance:
     Type: AWS::EC2::Instance
     Properties:
       ImageId: !Ref AmiID
-      # Update the 'InstanceType' property with !FindInMap function
-      InstanceType: !Ref InstanceType
+      # Fn::FindInMap looks up the value based on the EnvironmentType chosen
+      InstanceType: !FindInMap
+        - EnvironmentToInstanceType
+        - !Ref EnvironmentType
+        - InstanceType
       Tags:
         - Key: Name
-          Value: !Join [ '-', [ !Ref InstanceType, webserver ] ] # replace the 'InstanceType' with 'EnvironmentType'
+          Value: !Join [ '-', [ !Ref EnvironmentType, webserver ] ]

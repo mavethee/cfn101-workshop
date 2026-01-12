@@ -1,0 +1,4 @@
+general:
+  s3_bucket: tcat-workshop-{AccountID}
+  parameters:
+    VpcIpv4Cidr: 172.16.0.0/16

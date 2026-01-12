@@ -1,6 +1,5 @@
 AWSTemplateFormatVersion: "2010-09-09"
-
-Description: AWS CloudFormation workshop - Multi region latest AMI (uksb-1q9p31idr) (tag:multi-region-latest-ami).
+Description: AWS CloudFormation workshop - Multi-region latest AMI (uksb-1q9p31idr).
 
 Metadata:
   AWS::CloudFormation::Interface:
@@ -8,57 +7,48 @@ Metadata:
       - Label:
           default: 'Amazon EC2 Configuration'
         Parameters:
+          - InstanceType
           - AmiID
     ParameterLabels:
+      InstanceType:
+        default: 'Type of EC2 Instance'
       AmiID:
         default: 'Amazon Machine Image ID'
 
 Parameters:
-  EnvironmentType:
-    Description: 'Specify the Environment type of the stack.'
+  InstanceType:
     Type: String
-    Default: Test
+    Default: t3.micro
     AllowedValues:
-      - Dev
-      - Test
-      - Prod
-    ConstraintDescription: 'Specify either Dev, Test or Prod.'
+      - t3.micro
+      - t3.small
+    Description: 'Enter t3.micro or t3.small. Default is t3.micro.'
 
   AmiID:
-    Type: AWS::EC2::Image::Id # Replace this with SSM parameter type
-    Description: 'The ID of the AMI.'
-    Default: '' # Provide an Amazon Linux AMI alias
-
-Mappings:
-  EnvironmentToInstanceType:
-    Dev:
-      InstanceType: t2.nano
-    Test:
-      InstanceType: t2.micro
-    Prod:
-      InstanceType: t2.small
+    # This special type tells CloudFormation to fetch a value from SSM Parameter Store
+    Type: 'AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>'
+    Description: 'The path to the latest Amazon Linux 2023 AMI ID.'
+    # This is the standard public path provided by AWS for AL2023
+    Default: '/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64'
 
 Resources:
   WebServerInstance:
     Type: AWS::EC2::Instance
     Properties:
+      # Ref resolves to the actual AMI ID found at the SSM path
       ImageId: !Ref AmiID
-      InstanceType: !FindInMap [EnvironmentToInstanceType, !Ref EnvironmentType, InstanceType]
+      InstanceType: !Ref InstanceType
       Tags:
         - Key: Name
-          Value: !Join [ '-', [ !Ref EnvironmentType, webserver ] ]
-
-  WebServerEIP:
-    Type: AWS::EC2::EIP
-    Properties:
-      Domain: vpc
-      InstanceId: !Ref WebServerInstance
+          Value: !Join [ '-', [ !Ref InstanceType, webserver ] ]
+        - Key: Region
+          Value: !Ref 'AWS::Region'
 
 Outputs:
-  WebServerPublicDNS:
-    Description: 'Public DNS of EC2 instance'
-    Value: !GetAtt WebServerInstance.PublicDnsName
+  InstanceId:
+    Description: 'The Instance ID of the webserver'
+    Value: !Ref WebServerInstance
 
-  WebServerElasticIP:
-    Description: 'Elastic IP assigned to EC2'
-    Value: !Ref WebServerEIP
+  ResolvedAmiId:
+    Description: 'The actual AMI ID used (resolved from SSM)'
+    Value: !Ref AmiID

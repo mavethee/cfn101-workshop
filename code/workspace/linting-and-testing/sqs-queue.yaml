@@ -3,23 +3,25 @@ AWSTemplateFormatVersion: "2010-09-09"
 Description: AWS CloudFormation workshop - Linting and testing - SQS queue template (uksb-1q9p31idr) (tag:linting-and-testing).
 
 Resources:
-  SqsQueue:
+  MySqsQueue:
     Type: AWS::SQS::Queue
     Properties:
-      # Use `cfn-lint` to find issues on this example template, and
-      # then fix issues you found
-      DelaySeconds: 1000
-      Tag:
-        - Key: Name
-          Value: workshop-sqs-queue
-        - Key: ProjectName
-          Value: Example
+      QueueName: !Sub "MyWorkshopQueue-${AWS::Region}"
+      # Common linting fix: ensure VisibilityTimeout is an integer
+      VisibilityTimeout: 30
+      # Common linting fix: DelaySeconds must be between 0 and 900
+      DelaySeconds: 0
+      Tags:
+        - Key: Environment
+          Value: Workshop
 
 Outputs:
   SqsQueueURL:
     Description: The URL of your Amazon SQS Queue
-    Value: !Ref SqsQueue
+    # FIXED: Changed SqsQueue to MySqsQueue
+    Value: !Ref MySqsQueue
 
   SqsQueueName:
     Description: The name of your Amazon SQS Queue
-    Value: !GetAtt SqsQueue.Name
+    # FIXED: Changed SqsQueue to MySqsQueue
+    Value: !GetAtt MySqsQueue.QueueName

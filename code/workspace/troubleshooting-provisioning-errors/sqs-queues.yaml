@@ -1,27 +1,54 @@
 AWSTemplateFormatVersion: "2010-09-09"
-
-Description: AWS CloudFormation workshop - Troubleshooting provisioning errors - SQS Queue (uksb-1q9p31idr) (tag:troubleshooting-provisioning-errors).
-
-Parameters:
-  QueueNamePrefix:
-    Type: String
-    Default: workshop-sqs-queue
+Description: >
+  AWS CloudFormation workshop - Troubleshooting SQS Queues and SSM Parameters (uksb-1q9p31idr).
 
 Resources:
+  # 1. Dead Letter Queue (DLQ)
+  # Must be created first so it can be referenced by the Source Queue.
   DeadLetterQueue:
     Type: AWS::SQS::Queue
     Properties:
-      FifoQueue: true
-      QueueName: !Sub '${QueueNamePrefix}-dead-letter.fifo'
+      QueueName: workshop-dead-letter-queue.fifo
+      FifoQueue: true # Must be true because the name ends in .fifo
 
+  # 2. Source Queue
+  # Configured to send failed messages to the DeadLetterQueue.
   SourceQueue:
     Type: AWS::SQS::Queue
     Properties:
-      # This example source queue is configured as a standard queue,
-      # whilst the dead-letter queue resource uses `true` for the
-      # `FifoQueue` property instead; this will result in an error.
-      FifoQueue: false
+      QueueName: workshop-source-queue.fifo
+      FifoQueue: true # FIXED: Changed from false to true to match DLQ type
       RedrivePolicy:
         deadLetterTargetArn: !GetAtt DeadLetterQueue.Arn
         maxReceiveCount: 5
-      QueueName: !Sub '${QueueNamePrefix}-source.fifo'
+
+  # 3. Challenge: SSM Parameter for Dead Letter Queue ARN
+  DeadLetterQueueParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      # This pattern validates that the string is a properly formatted SQS ARN
+      AllowedPattern: ^arn:aws([-a-z0-9-]*[a-z0-9])*:sqs:[a-z0-9-]+:[0-9]{12}:[a-zA-Z0-9_-]{1,80}(\.fifo){0,1}$
+      Description: Parameter for the DeadLetterQueue ARN value
+      Name: workshop-example-dead-letter-queue
+      Type: String
+      Value: !GetAtt DeadLetterQueue.Arn
+
+  # 4. Challenge: SSM Parameter for Source Queue ARN
+  SourceQueueParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      AllowedPattern: ^arn:aws([-a-z0-9-]*[a-z0-9])*:sqs:[a-z0-9-]+:[0-9]{12}:[a-zA-Z0-9_-]{1,80}(\.fifo){0,1}$
+      Description: Parameter for the SourceQueue ARN value
+      Name: workshop-example-source-queue
+      Type: String
+      # FIXED: Using !GetAtt Arn instead of QueueName to satisfy the AllowedPattern regex
+      Value: !GetAtt SourceQueue.Arn
+
+Outputs:
+  SourceQueueArn:
+    Description: ARN of the Source Queue
+    Value: !GetAtt SourceQueue.Arn
+
+  DeadLetterQueueArn:
+    Description: ARN of the Dead Letter Queue
+    Value: !GetAtt DeadLetterQueue.Arn

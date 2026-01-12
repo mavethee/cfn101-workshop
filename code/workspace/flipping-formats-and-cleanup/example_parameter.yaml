@@ -1,0 +1,20 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: AWS CloudFormation workshop - Flipping formats.
+
+Parameters:
+  ParameterName:
+    Type: String
+    Description: Name you wish to specify for your SSM Parameter.
+  ParameterValue:
+    Type: String
+    Description: Value you wish to specify for your SSM Parameter.
+
+Resources:
+  MyParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Ref ParameterName
+      Type: String
+      Value: !Ref ParameterValue
+      # CLEANUP: !Join was converted to !Sub for better readability
+      Description: !Sub 'My ${ParameterName} example parameter'

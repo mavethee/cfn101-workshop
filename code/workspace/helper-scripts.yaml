@@ -1,100 +1,23 @@
 AWSTemplateFormatVersion: "2010-09-09"
-
-Description: AWS CloudFormation workshop - Helper scripts (uksb-1q9p31idr) (tag:helper-scripts).
-
-Metadata:
-  AWS::CloudFormation::Interface:
-    ParameterGroups:
-      - Label:
-          default: 'Amazon EC2 Configuration'
-        Parameters:
-          - AmiID
-    ParameterLabels:
-      AmiID:
-        default: 'Amazon Machine Image ID'
+Description: AWS CloudFormation workshop - Helper Scripts (uksb-1q9p31idr).
 
 Parameters:
   EnvironmentType:
-    Description: 'Specify the Environment type of the stack.'
     Type: String
     Default: Test
-    AllowedValues:
-      - Dev
-      - Test
-      - Prod
-    ConstraintDescription: 'Specify either Dev, Test or Prod.'
+    AllowedValues: [Dev, Test, Prod]
+
   AmiID:
-    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
-    Description: 'The ID of the AMI.'
-    Default: /aws/service/ami-amazon-linux-latest/amzn2-ami-hvm-x86_64-gp2
+    Type: 'AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>'
+    Default: '/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64'
 
 Mappings:
   EnvironmentToInstanceType:
-    Dev:
-      InstanceType: t2.nano
-    Test:
-      InstanceType: t2.micro
-    Prod:
-      InstanceType: t2.small
+    Dev: {InstanceType: t3.micro}
+    Test: {InstanceType: t3.micro}
+    Prod: {InstanceType: t3.small}
 
 Resources:
-  SSMIAMRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Statement:
-          - Effect: Allow
-            Principal:
-              Service:
-                - ec2.amazonaws.com
-            Action:
-              - sts:AssumeRole
-      ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
-
-  WebServerInstanceProfile:
-    Type: AWS::IAM::InstanceProfile
-    Properties:
-      Path: /
-      Roles:
-        - !Ref SSMIAMRole
-
-  WebServerInstance:
-    Type: AWS::EC2::Instance
-    Metadata:
-      # 1. Add code from '1. Configure _Metadata_ section' here
-        config:
-          packages:
-            # 2. Add the code from '1. Install HTTPD and PHP packages' section here
-
-          files:
-            # 3. Add the /var/www/html/index.php file from '2. Create index.php file' section here
-
-            # 6. Add the /etc/cfn/cfn-hup.conf file from '3. Configure cfn-hup' section here
-
-            # 7. Add the /etc/cfn/hooks.d/cfn-auto-reloader.conf file from '3. Configure cfn-hup' section here
-
-          services:
-            # 4. Add the code from '3. Enable and start Apache web server' section here
-
-            # 8. Add the code from '3. Configure cfn-hup' section here
-
-    Properties:
-      IamInstanceProfile: !Ref WebServerInstanceProfile
-      ImageId: !Ref AmiID
-      InstanceType: !FindInMap [EnvironmentToInstanceType, !Ref EnvironmentType, InstanceType]
-      SecurityGroupIds:
-        - !Ref WebServerSecurityGroup
-      Tags:
-        - Key: Name
-          Value: !Join [ '-', [ !Ref EnvironmentType, webserver ] ]
-      UserData:
-        # 5. Add the code from '4. Call cfn-init script' here
-
-        # 10. Add the cfn-signal from '4. Configure cfn-signal and CreationPolicy attribute' here
-
-    # 9. Add the Creation policy parameter from '4. Configure cfn-signal and CreationPolicy attribute' here
-
   WebServerSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
@@ -105,6 +28,77 @@ Resources:
           ToPort: 80
           CidrIp: 0.0.0.0/0
 
+  SSMIAMRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: [ec2.amazonaws.com]
+            Action: ["sts:AssumeRole"]
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+
+  EC2InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Path: /
+      Roles: [!Ref SSMIAMRole]
+
+  # --- CHECK INDENTATION BELOW CAREFULLY ---
+  WebServerInstance:
+    Type: AWS::EC2::Instance
+    CreationPolicy:
+      ResourceSignal:
+        Count: 1
+        Timeout: PT10M
+    Metadata:
+      AWS::CloudFormation::Init:
+        config:
+          packages:
+            yum:
+              httpd: []
+              php8.2: []
+          files:
+            /var/www/html/index.php:
+              content: |
+                <!DOCTYPE html>
+                <html>
+                <body>
+                  <center>
+                    <?php
+                    $instance_id = file_get_contents("http://169.254.169.254/latest/meta-data/instance-id");
+                    $zone = file_get_contents("http://169.254.169.254/latest/meta-data/placement/availability-zone");
+                    $ami_id = file_get_contents("http://169.254.169.254/latest/meta-data/ami-id");
+                    ?>
+                    <h2>EC2 Instance ID: <?php echo $instance_id ?></h2>
+                    <h2>Availability Zone: <?php echo $zone ?></h2>
+                    <h2>AMI ID: <?php echo $ami_id ?></h2>
+                  </center>
+                </body>
+                </html>
+              mode: '000644'
+              owner: apache
+              group: apache
+          services:
+            sysvinit:
+              httpd:
+                enabled: 'true'
+                ensureRunning: 'true'
+    Properties:
+      IamInstanceProfile: !Ref EC2InstanceProfile
+      ImageId: !Ref AmiID
+      InstanceType: !FindInMap [EnvironmentToInstanceType, !Ref EnvironmentType, InstanceType]
+      SecurityGroupIds: [!Ref WebServerSecurityGroup]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash -xe
+          dnf install -y aws-cfn-bootstrap
+          /opt/aws/bin/cfn-init -v --stack ${AWS::StackName} --resource WebServerInstance --region ${AWS::Region}
+          /opt/aws/bin/cfn-signal --exit-code $? --stack ${AWS::StackName} --resource WebServerInstance --region ${AWS::Region}
+
   WebServerEIP:
     Type: AWS::EC2::EIP
     Properties:
@@ -112,14 +106,7 @@ Resources:
       InstanceId: !Ref WebServerInstance
 
 Outputs:
-  WebServerPublicDNS:
-    Description: 'Public DNS of EC2 instance'
-    Value: !GetAtt WebServerInstance.PublicDnsName
-
-  WebServerElasticIP:
-    Description: 'Elastic IP assigned to EC2'
-    Value: !Ref WebServerEIP
-
   WebsiteURL:
     Value: !Sub http://${WebServerEIP}
     Description: Application URL
+

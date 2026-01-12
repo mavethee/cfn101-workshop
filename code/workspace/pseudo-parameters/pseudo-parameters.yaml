@@ -1,5 +1,65 @@
 AWSTemplateFormatVersion: "2010-09-09"
+Description: AWS CloudFormation workshop - Pseudo parameters.
 
-Description: AWS CloudFormation workshop - Pseudo parameters (uksb-1q9p31idr) (tag:pseudo-parameters).
+Parameters:
+  DatabaseUsername:
+    AllowedPattern: ^[a-z0-9]{5,12}$
+    Type: String
+    Default: alice
+    Description: Value for the dbUsername SSM parameter.
+    
+  BucketPrefix:
+    Type: String
+    Default: my-demo-bucket
+    Description: Prefix for the S3 bucket name.
 
-# Add your code here!
+Resources:
+  # 1. SSM Parameter
+  BasicParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: dbUsername
+      Type: String
+      Value: !Ref DatabaseUsername
+
+  # 2. IAM Role using Pseudo Parameters for the ARN
+  DemoRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: [lambda.amazonaws.com]
+            Action: ["sts:AssumeRole"]
+      Policies:
+        - PolicyName: ssm-least-privilege
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ssm:GetParameter
+                # Constructing a specific ARN using Pseudo Parameters
+                Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${BasicParameter}'
+
+  # 3. Lambda Function to test the role
+  DemoLambdaFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Handler: index.lambda_handler
+      Role: !GetAtt DemoRole.Arn
+      Runtime: python3.12
+      Code:
+        ZipFile: |
+          import boto3
+          client = boto3.client('ssm')
+          def lambda_handler(event, context):
+              response = client.get_parameter(Name='dbUsername')
+              print(f'Value: {response["Parameter"]["Value"]}')
+
+  # 4. Challenge Resource: S3 Bucket
+  MyDynamicBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub '${BucketPrefix}-${AWS::Region}-${AWS::AccountId}'

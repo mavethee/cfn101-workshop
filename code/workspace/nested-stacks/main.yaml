@@ -1,29 +1,56 @@
-AWSTemplateFormatVersion: "2010-09-09"
-
-Description: AWS CloudFormation workshop - Nested stacks - Root template (uksb-1q9p31idr) (tag:nested-stacks).
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Root Stack for Nested Stacks Lab (uksb-1q9p31idr).
 
 Parameters:
   S3BucketName:
-    AllowedPattern: ^[0-9a-zA-Z]+([0-9a-zA-Z-.]*[0-9a-zA-Z])*$
-    ConstraintDescription: Bucket name can include numbers, lowercase letters, uppercase letters, periods (.), and hyphens (-). It cannot start or end with a hyphen (-).
-    Description: S3 bucket name for the Nested Stacks. S3 bucket name can include numbers, lowercase letters, uppercase letters, and hyphens (-). It cannot start or end with a hyphen (-).
     Type: String
-
-# 1. Add code from "1. Create VPC parameters in the main template" section
-
-# 4. Add code from "1. Create EC2 parameters in the main template" section
+    Description: S3 bucket containing the nested templates.
+  AvailabilityZones:
+    Type: List<AWS::EC2::AvailabilityZone::Name>
+  VPCCidr:
+    Type: String
+    Default: 10.0.0.0/16
+  VPCName:
+    Type: String
+    Default: cfn-workshop-vpc
+  PublicSubnet1Cidr:
+    Type: String
+    Default: 10.0.0.0/24
+  PublicSubnet2Cidr:
+    Type: String
+    Default: 10.0.1.0/24
+  EnvironmentType:
+    Type: String
+    Default: Test
+    AllowedValues: [Dev, Test, Prod]
 
 Resources:
-# 2. Add code from "2. Create VPC resource in the main template" section
+  VpcStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: !Sub https://${S3BucketName}.s3.amazonaws.com/vpc.yaml
+      Parameters:
+        AvailabilityZones: !Join [',', !Ref AvailabilityZones]
+        VPCCidr: !Ref VPCCidr
+        VPCName: !Ref VPCName
+        PublicSubnet1Cidr: !Ref PublicSubnet1Cidr
+        PublicSubnet2Cidr: !Ref PublicSubnet2Cidr
 
-# 3. Add code from "2. Create IAM resource in the main template" section
+  IamStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: !Sub https://${S3BucketName}.s3.amazonaws.com/iam.yaml
 
-# 5. Add code from "2. Create EC2 resource in main template" section
+  EC2Stack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: !Sub https://${S3BucketName}.s3.amazonaws.com/ec2.yaml
+      Parameters:
+        EnvironmentType: !Ref EnvironmentType
+        VpcId: !GetAtt VpcStack.Outputs.VpcId
+        SubnetId: !GetAtt VpcStack.Outputs.PublicSubnet1
+        WebServerInstanceProfile: !GetAtt IamStack.Outputs.WebServerInstanceProfile
 
-# 6. Add code from "3. Add EnvironmentType to the EC2 stack" section
-
-# 7. Add code from "3. Add VpcId and SubnetId to **EC2Stack** stack" section
-
-# 8. Add code from "6. Add WebServerInstanceProfile to **EC2Stack** stack" section
-
-# 9. Add code from "Output the `WebsiteURL` in the main template" section
+Outputs:
+  WebsiteURL:
+    Value: !GetAtt EC2Stack.Outputs.WebsiteURL
